@@ -1,0 +1,822 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>HH Goa 2026 — ID Card</title>
+    <meta
+      name="description"
+      content="Generate your Hacker House Goa 2026 ID card. Upload a photo, get a branded card, share it on X. #FrameInGoa"
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <!-- Hero: logo background with centered logo -->
+      <section class="hero" aria-hidden="true">
+        <img
+          src="assets/logo_bg.png"
+          alt="Hacker House Goa background"
+          class="hero-bg"
+        />
+        <div class="hero-logo-wrap">
+          <img
+            src="assets/logo.png"
+            alt="Hacker House logo"
+            class="hero-logo"
+          />
+        </div>
+      </section>
+
+      <!-- <header>
+        <div class="mark">
+          <div class="dot"></div>
+          <div>HACKER HOUSE<small>Goa · ID Card 2026</small></div>
+        </div>
+        <div class="tag">#FrameInGoa</div>
+      </header> -->
+
+      <div class="grid">
+        <!-- ============ CONTROLS ============ -->
+        <div>
+          <div class="panel">
+            <h1>
+              Get your <em>ID card</em> for
+              Hacker&nbsp;House&nbsp;Goa&nbsp;2026.
+            </h1>
+            <p class="sub">
+              Drop a photo, add your name and class, and your card renders
+              instantly — right here in your browser. Nothing is uploaded
+              anywhere.
+            </p>
+
+            <div class="drop" id="drop">
+              <input
+                type="file"
+                id="file"
+                accept="image/*,.heic,.heif,.HEIC,.HEIF"
+              />
+              <b id="dropTitle">Upload your photo</b>
+              <span id="dropSub"
+                >JPG, PNG, WebP or HEIC from iPhone · any shape works</span
+              >
+            </div>
+
+            <div class="fields">
+              <div>
+                <label for="name">Name</label>
+                <input
+                  type="text"
+                  id="name"
+                  placeholder="Charles Leclerc"
+                  maxlength="22"
+                  autocomplete="name"
+                  spellcheck="false"
+                />
+              </div>
+              <div>
+                <label for="role">Class</label>
+                <input
+                  type="text"
+                  id="role"
+                  placeholder="Builder"
+                  maxlength="18"
+                  spellcheck="false"
+                />
+                <div class="chips" id="roleChips"></div>
+                <div class="hint">
+                  Printed under CLASS on the right of the card.
+                </div>
+              </div>
+            </div>
+
+            <div class="actions">
+              <button class="btn btn-2" id="download">↓ Download PNG</button>
+              <button class="btn btn-x" id="share">Share to X</button>
+              <div class="note full">
+                Share saves the PNG to your device, then opens X with your
+                caption ready — attach the saved image and post.
+              </div>
+            </div>
+
+            <div class="busy" id="busy">
+              <div class="spin"></div>
+              <span>Decoding photo…</span>
+            </div>
+            <div class="err" id="err"></div>
+          </div>
+        </div>
+
+        <!-- ============ STAGE ============ -->
+        <div class="stage">
+          <div class="cardbox">
+            <canvas id="card" width="1176" height="2016"></canvas>
+          </div>
+          <div class="ctrl">
+            <label for="zoom">Zoom</label>
+            <input
+              type="range"
+              id="zoom"
+              min="100"
+              max="320"
+              value="100"
+              step="1"
+            />
+            <button
+              class="btn btn-2"
+              id="reset"
+              type="button"
+              style="
+                width: auto;
+                padding: 10px 12px;
+                font-size: 13px;
+                border-radius: 10px;
+              "
+            >
+              Reset
+            </button>
+          </div>
+          <div class="note">
+            Drag the photo to reposition · scroll or pinch to zoom · exports at
+            1176×2016
+          </div>
+        </div>
+      </div>
+
+      <footer>
+        Hacker House Goa 2026 · Built in the browser — your photo never leaves
+        your device.<br />
+        Share with <strong>#FrameInGoa</strong>
+      </footer>
+    </div>
+    <div class="toast" id="toast"></div>
+
+    <script>
+      /* ============================================================================
+   The card IS assets/Template.png (1080×1920). It ships with a fully
+   TRANSPARENT circular hole for the photo, so the composite is simply:
+
+       backdrop  →  photo (clipped to the hole)  →  template on top  →  text
+
+   Every graphic — clip, palms, sunglasses, boat, dots, CLASS label, divider,
+   "ID NO: HH26-GOA-" — is baked into the template. This file only supplies
+   the photo and the three dynamic strings.
+   ============================================================================ */
+      const BRAND = {
+        tplSrc: "assets/template.png",
+        backdrop: "#DFDDE7", // surface behind the card's rounded corners
+        yellow: "#FFE600",
+        ink: "#141414",
+        idInk: "#FDF7EC",
+        hashtag: "#FrameInGoa",
+        caption: (n) =>
+          `I'm in. ${n ? n.split(" ")[0] + "'s" : "My"} ID card for Hacker House Goa 2026 is live 🌴🛠️\n\nCome build on the beach.\n\n#FrameInGoa`,
+        display:
+          'HHImpact, Impact, "Haettenschweiler", "Arial Narrow Bold", system-ui, sans-serif',
+        serif:
+          'Didot, "Bodoni MT", "Playfair Display", Georgia, "Times New Roman", serif',
+      };
+
+      const ROLE_PRESETS = [
+        "Builder",
+        "Full-stack",
+        "Frontend",
+        "Backend",
+        "ML / AI",
+        "Design",
+        "Infra / DevOps",
+        "Founder",
+        "Mobile",
+        "Data",
+        "Security",
+      ];
+
+      /* ============================================================================
+   TEMPLATE ANCHORS — measured off assets/Template.png, in its own pixels.
+   If the template art changes, these are the only numbers to re-measure.
+   ============================================================================ */
+      const TW = 1080,
+        TH = 1920; // template's own pixel space
+      const MARGIN = 48; // even backdrop frame around the card
+      /* The art bleeds to its own left/right/bottom edges and only reserves 84px
+   at the top for the clip, so the canvas is padded and the card drawn inset
+   rather than flush. CARD is the body rect, used for the drop shadow. */
+      const CARD = { x: 2, y: 84, w: 1077, h: 1835, r: 44 };
+
+      const HOLE = { cx: 542, cy: 943, r: 272 }; // transparent photo circle
+      const PAD_L = 34,
+        PAD_R = 1046; // text margins (match the baked art)
+      const ROW1 = 1390,
+        ROW2 = 1490; // CLASS baseline, and the line under it
+      const NAME_SIZE = 96; // cap height matches the baked CLASS
+      const IDNO = { x: 494, y: 1737, size: 54 }; // continues "ID NO: HH26-GOA-"
+
+      /* the photo is clipped to the hole; a hair of overdraw hides any seam,
+   and the template painted on top covers the excess anyway */
+      const PHOTO = {
+        x: HOLE.cx - HOLE.r,
+        y: HOLE.cy - HOLE.r,
+        w: HOLE.r * 2,
+        h: HOLE.r * 2,
+      };
+
+      /* ---- serial ------------------------------------------------------------- */
+      function hash(s) {
+        let h = 2166136261 >>> 0;
+        for (let i = 0; i < s.length; i++) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 16777619) >>> 0;
+        }
+        return h >>> 0;
+      }
+      const B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+      function serial(seedStr) {
+        const h = hash("serial" + seedStr.toLowerCase());
+        let a = "";
+        for (let i = 0; i < 4; i++) a += B32[(h >>> (i * 5)) & 31];
+        return a;
+      }
+
+      /* ============================================================================
+   STATE
+   ============================================================================ */
+      const S = {
+        img: null,
+        zoom: 1,
+        ox: 0,
+        oy: 0,
+        name: "",
+        role: "",
+        tpl: null,
+      };
+
+      const $ = (id) => document.getElementById(id);
+      const cv = $("card"),
+        ctx = cv.getContext("2d", { alpha: false });
+      const W = cv.width,
+        H = cv.height;
+
+      /* ============================================================================
+   PHOTO INTAKE — jpg/png/webp natively, HEIC via native decode then a
+   lazy-loaded WASM fallback for browsers that can't (Chrome/Firefox).
+   ============================================================================ */
+      function showErr(m) {
+        const e = $("err");
+        e.textContent = m;
+        e.classList.add("show");
+      }
+      function clearErr() {
+        $("err").classList.remove("show");
+      }
+      function busy(on, msg) {
+        const b = $("busy");
+        if (msg) b.querySelector("span").textContent = msg;
+        b.classList.toggle("show", on);
+      }
+
+      function decodeBlob(blob) {
+        return new Promise((res, rej) => {
+          const url = URL.createObjectURL(blob);
+          const im = new Image();
+          im.onload = () => {
+            URL.revokeObjectURL(url);
+            (im.decode ? im.decode().catch(() => {}) : Promise.resolve()).then(
+              () => res(im),
+            );
+          };
+          im.onerror = () => {
+            URL.revokeObjectURL(url);
+            rej(new Error("decode-failed"));
+          };
+          im.src = url;
+        });
+      }
+
+      let heicLibPromise = null;
+      function loadHeicLib() {
+        if (heicLibPromise) return heicLibPromise;
+        heicLibPromise = new Promise((res, rej) => {
+          const s = document.createElement("script");
+          s.src =
+            "https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js";
+          s.onload = () => res(window.heic2any);
+          s.onerror = () => rej(new Error("heic-lib-failed"));
+          document.head.appendChild(s);
+        });
+        return heicLibPromise;
+      }
+
+      async function readPhoto(file) {
+        clearErr();
+        const isHeic =
+          /\.hei[cf]$/i.test(file.name) || /hei[cf]/i.test(file.type);
+        busy(true, isHeic ? "Converting HEIC…" : "Decoding photo…");
+        try {
+          try {
+            return await decodeBlob(file);
+          } catch (_) {
+            // Safari decodes HEIC here
+            if (!isHeic && file.type && file.type.startsWith("image/")) throw _;
+          }
+          busy(true, "Converting HEIC…");
+          const heic2any = await loadHeicLib();
+          const out = await heic2any({
+            blob: file,
+            toType: "image/jpeg",
+            quality: 0.92,
+          });
+          return await decodeBlob(Array.isArray(out) ? out[0] : out);
+        } finally {
+          busy(false);
+        }
+      }
+
+      async function handleFile(file) {
+        if (!file) return;
+        if (file.size > 40 * 1024 * 1024) {
+          showErr("That photo is over 40 MB. Try a smaller one.");
+          return;
+        }
+        try {
+          S.img = await readPhoto(file);
+          S.zoom = 1;
+          S.ox = 0;
+          S.oy = 0;
+          $("zoom").value = 100;
+          $("dropTitle").textContent =
+            "✓ " +
+            (file.name.length > 30 ? file.name.slice(0, 27) + "…" : file.name);
+          $("dropSub").textContent =
+            "Tap to swap photo · drag the photo on the card to reposition";
+          $("drop").classList.add("has");
+          autoFrame();
+          render();
+        } catch (e) {
+          showErr(
+            /heic/i.test(e.message)
+              ? "Couldn't read that HEIC. On iPhone: Settings → Camera → Formats → Most Compatible, or export the photo as JPG."
+              : "Couldn't read that file. Try a JPG, PNG, WebP or HEIC.",
+          );
+        }
+      }
+
+      /* Portrait-friendly default framing: bias the crop toward the upper third,
+   where faces live in the overwhelming majority of real phone photos. */
+      function autoFrame() {
+        const g = photoGeom();
+        S.oy = Math.max(0, (g.dh - PHOTO.h) / 2) * 0.55;
+        S.ox = 0;
+      }
+
+      /* cover-fit + zoom + pan */
+      function photoGeom() {
+        if (!S.img) return { dw: 0, dh: 0 };
+        const iw = S.img.naturalWidth || S.img.width,
+          ih = S.img.naturalHeight || S.img.height;
+        const sc = Math.max(PHOTO.w / iw, PHOTO.h / ih) * S.zoom; // cover
+        return { dw: iw * sc, dh: ih * sc };
+      }
+      function clampPan() {
+        const g = photoGeom();
+        const mx = Math.max(0, (g.dw - PHOTO.w) / 2),
+          my = Math.max(0, (g.dh - PHOTO.h) / 2);
+        S.ox = Math.max(-mx, Math.min(mx, S.ox));
+        S.oy = Math.max(-my, Math.min(my, S.oy));
+      }
+
+      /* ============================================================================
+   TEXT HELPERS
+   ============================================================================ */
+      function rr(c, x, y, w, h, r) {
+        r = Math.min(r, w / 2, h / 2);
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.arcTo(x + w, y, x + w, y + h, r);
+        c.arcTo(x + w, y + h, x, y + h, r);
+        c.arcTo(x, y + h, x, y, r);
+        c.arcTo(x, y, x + w, y, r);
+        c.closePath();
+      }
+      function setFont(c, size, stack, spacing) {
+        c.font = `400 ${size}px ${stack}`;
+        c.letterSpacing = (spacing || 0) + "px"; // no-op where unsupported
+      }
+      /* shrink-to-fit; returns the size actually used */
+      function fitText(c, text, maxW, start, stack, spacing) {
+        let s = start;
+        while (s > 12) {
+          setFont(c, s, stack, spacing);
+          if (c.measureText(text).width <= maxW) break;
+          s -= 1;
+        }
+        return s;
+      }
+      /* the card's type treatment: flat fill, hard dark edge */
+      function outlined(c, text, x, y, fill, stroke, lw, align) {
+        c.save();
+        c.textAlign = align || "left";
+        c.lineJoin = "round";
+        c.miterLimit = 2;
+        c.lineWidth = lw;
+        c.strokeStyle = stroke;
+        c.strokeText(text, x, y);
+        c.fillStyle = fill;
+        c.fillText(text, x, y);
+        c.restore();
+      }
+
+      /* ============================================================================
+   RENDER
+   ============================================================================ */
+      function render() {
+        const cls = (S.role || "BUILDER").toUpperCase();
+        const sn = serial((S.name || "builder") + "|" + (S.role || ""));
+
+        ctx.fillStyle = BRAND.backdrop;
+        ctx.fillRect(0, 0, W, H);
+        ctx.textBaseline = "alphabetic";
+
+        /* everything below is in the template's own coordinates */
+        ctx.save();
+        ctx.translate(MARGIN, MARGIN);
+
+        /* ---------- card shadow, so the frame reads as intentional ---------- */
+        ctx.save();
+        ctx.shadowColor = "#0000003d";
+        ctx.shadowBlur = 30;
+        ctx.shadowOffsetY = 12;
+        /* backdrop-coloured, not black: this rect sits under the transparent photo
+     hole, so it shows through wherever the photo itself has transparency */
+        ctx.fillStyle = BRAND.backdrop;
+        rr(ctx, CARD.x, CARD.y, CARD.w, CARD.h, CARD.r);
+        ctx.fill();
+        ctx.restore();
+
+        /* ---------- photo, behind the template and clipped to the hole ---------- */
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(HOLE.cx, HOLE.cy, HOLE.r + 2, 0, Math.PI * 2);
+        ctx.clip();
+        if (S.img) {
+          clampPan();
+          const g = photoGeom();
+          ctx.drawImage(
+            S.img,
+            PHOTO.x + (PHOTO.w - g.dw) / 2 + S.ox,
+            PHOTO.y + (PHOTO.h - g.dh) / 2 + S.oy,
+            g.dw,
+            g.dh,
+          );
+        } else {
+          // placeholder so the hole never reads as an empty void
+          const sky = ctx.createLinearGradient(
+            0,
+            PHOTO.y,
+            0,
+            PHOTO.y + PHOTO.h,
+          );
+          sky.addColorStop(0, "#9FD6EE");
+          sky.addColorStop(1, "#CFEAF6");
+          ctx.fillStyle = sky;
+          ctx.fillRect(PHOTO.x, PHOTO.y, PHOTO.w, PHOTO.h);
+          ctx.fillStyle = "#FFFFFF";
+          for (const [dx, dy, r] of [
+            [-40, -70, 34],
+            [6, -56, 26],
+            [-78, -54, 22],
+          ]) {
+            ctx.beginPath();
+            ctx.arc(HOLE.cx + dx, HOLE.cy + dy, r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = "#8BB04F";
+          ctx.beginPath();
+          ctx.moveTo(PHOTO.x, HOLE.cy + HOLE.r * 0.3);
+          ctx.bezierCurveTo(
+            HOLE.cx - HOLE.r * 0.4,
+            HOLE.cy - HOLE.r * 0.18,
+            HOLE.cx + HOLE.r * 0.3,
+            HOLE.cy + HOLE.r * 0.04,
+            PHOTO.x + PHOTO.w,
+            HOLE.cy + HOLE.r * 0.26,
+          );
+          ctx.lineTo(PHOTO.x + PHOTO.w, PHOTO.y + PHOTO.h);
+          ctx.lineTo(PHOTO.x, PHOTO.y + PHOTO.h);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        /* ---------- the card art itself ---------- */
+        if (S.tpl) ctx.drawImage(S.tpl, 0, 0, TW, TH);
+
+        /* ---------- NAME — left, first name over surname ---------- */
+        const parts = (S.name || "YOUR NAME").toUpperCase().trim().split(/\s+/);
+        const lines =
+          parts.length > 1 ? [parts[0], parts.slice(1).join(" ")] : [parts[0]];
+        const nameMaxW = 470; // stops short of the dashed arrow
+        lines.forEach((line, i) => {
+          const y = lines.length > 1 ? (i ? ROW2 : ROW1) : (ROW1 + ROW2) / 2;
+          const s = fitText(ctx, line, nameMaxW, NAME_SIZE, BRAND.display, 0.5);
+          outlined(
+            ctx,
+            line,
+            PAD_L,
+            y,
+            BRAND.yellow,
+            BRAND.ink,
+            s * 0.05,
+            "left",
+          );
+        });
+
+        /* ---------- CLASS value — right, directly under the baked label ---------- */
+        const cSize = fitText(ctx, cls, 440, NAME_SIZE, BRAND.display, 1.2);
+        outlined(
+          ctx,
+          cls,
+          PAD_R,
+          ROW2,
+          BRAND.yellow,
+          BRAND.ink,
+          cSize * 0.05,
+          "right",
+        );
+
+        /* ---------- serial — continues the baked "ID NO: HH26-GOA-" ---------- */
+        setFont(ctx, IDNO.size, BRAND.serif, 1);
+        ctx.fillStyle = BRAND.idInk;
+        ctx.textAlign = "left";
+        ctx.fillText(sn, IDNO.x, IDNO.y);
+
+        ctx.restore();
+      }
+
+      /* ============================================================================
+   INTERACTION
+   ============================================================================ */
+      function scale() {
+        return cv.width / cv.getBoundingClientRect().width;
+      }
+      let drag = null;
+      cv.addEventListener("pointerdown", (e) => {
+        if (!S.img) return;
+        cv.setPointerCapture(e.pointerId);
+        cv.classList.add("dragging");
+        drag = { x: e.clientX, y: e.clientY, ox: S.ox, oy: S.oy, s: scale() };
+      });
+      cv.addEventListener("pointermove", (e) => {
+        if (!drag) return;
+        S.ox = drag.ox + (e.clientX - drag.x) * drag.s;
+        S.oy = drag.oy + (e.clientY - drag.y) * drag.s;
+        render();
+      });
+      const endDrag = () => {
+        drag = null;
+        cv.classList.remove("dragging");
+      };
+      cv.addEventListener("pointerup", endDrag);
+      cv.addEventListener("pointercancel", endDrag);
+
+      cv.addEventListener(
+        "wheel",
+        (e) => {
+          if (!S.img) return;
+          e.preventDefault();
+          setZoom(S.zoom * (e.deltaY > 0 ? 0.94 : 1.06));
+        },
+        { passive: false },
+      );
+
+      let pinch = null;
+      cv.addEventListener(
+        "touchstart",
+        (e) => {
+          if (e.touches.length === 2) pinch = { d: dist(e.touches), z: S.zoom };
+        },
+        { passive: true },
+      );
+      cv.addEventListener(
+        "touchmove",
+        (e) => {
+          if (pinch && e.touches.length === 2) {
+            e.preventDefault();
+            setZoom((pinch.z * dist(e.touches)) / pinch.d);
+          }
+        },
+        { passive: false },
+      );
+      cv.addEventListener(
+        "touchend",
+        () => {
+          pinch = null;
+        },
+        { passive: true },
+      );
+      function dist(t) {
+        return Math.hypot(
+          t[0].clientX - t[1].clientX,
+          t[0].clientY - t[1].clientY,
+        );
+      }
+
+      function setZoom(z) {
+        S.zoom = Math.max(1, Math.min(3.2, z));
+        $("zoom").value = Math.round(S.zoom * 100);
+        render();
+      }
+      $("zoom").addEventListener("input", (e) => {
+        S.zoom = e.target.value / 100;
+        render();
+      });
+      $("reset").addEventListener("click", () => {
+        if (!S.img) return;
+        S.zoom = 1;
+        $("zoom").value = 100;
+        autoFrame();
+        render();
+      });
+
+      /* ---- file input + drag & drop + paste ---- */
+      $("file").addEventListener("change", (e) =>
+        handleFile(e.target.files[0]),
+      );
+      const dz = $("drop");
+      ["dragenter", "dragover"].forEach((t) =>
+        dz.addEventListener(t, (e) => {
+          e.preventDefault();
+          dz.classList.add("over");
+        }),
+      );
+      ["dragleave", "drop"].forEach((t) =>
+        dz.addEventListener(t, (e) => {
+          e.preventDefault();
+          dz.classList.remove("over");
+        }),
+      );
+      dz.addEventListener("drop", (e) => handleFile(e.dataTransfer.files[0]));
+      window.addEventListener("paste", (e) => {
+        const it = [...(e.clipboardData?.items || [])].find((i) =>
+          i.type.startsWith("image/"),
+        );
+        if (it) handleFile(it.getAsFile());
+      });
+
+      /* ---- fields ---- */
+      $("name").addEventListener("input", (e) => {
+        S.name = e.target.value;
+        render();
+      });
+      $("role").addEventListener("input", (e) => {
+        S.role = e.target.value;
+        render();
+      });
+      const chips = $("roleChips");
+      ROLE_PRESETS.forEach((r) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip";
+        b.textContent = r;
+        b.onclick = () => {
+          $("role").value = r;
+          S.role = r;
+          render();
+        };
+        chips.appendChild(b);
+      });
+
+      /* ============================================================================
+   EXPORT + SHARE
+   ============================================================================ */
+      function fileName() {
+        const n =
+          (S.name || "builder")
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "") || "builder";
+        return `hh-goa-2026-${n}.png`;
+      }
+      /* file:// pages taint the canvas with the template PNG, so toBlob throws.
+   Surface that as something fixable instead of a dead button. */
+      function toBlob() {
+        // Export a PNG using a temporary high-DPI canvas so exports are crisp
+        return new Promise((res, rej) => {
+          try {
+            const dpr = Math.max(1, window.devicePixelRatio || 1);
+            const logicalW = cv.width; // 1176
+            const logicalH = cv.height; // 2016
+            const tmp = document.createElement("canvas");
+            tmp.width = Math.round(logicalW * dpr);
+            tmp.height = Math.round(logicalH * dpr);
+            tmp.style.width = logicalW + "px";
+            tmp.style.height = logicalH + "px";
+            const tctx = tmp.getContext("2d", { alpha: false });
+            // Fill backdrop so transparent areas match
+            tctx.fillStyle = BRAND.backdrop;
+            tctx.fillRect(0, 0, tmp.width, tmp.height);
+            // Draw the visible canvas scaled up into the temporary canvas
+            tctx.drawImage(cv, 0, 0, tmp.width, tmp.height);
+            tmp.toBlob(
+              (b) => (b ? res(b) : rej(new Error("tainted"))),
+              "image/png",
+            );
+          } catch (e) {
+            rej(new Error("tainted"));
+          }
+        });
+      }
+      function exportErr() {
+        showErr(
+          "This browser blocked the export because the page is open from a file:// path. Serve the folder over HTTP (e.g. `npx serve .`) and reload.",
+        );
+      }
+      function toast(msg, ms = 3400) {
+        const t = $("toast");
+        t.textContent = msg;
+        t.classList.add("show");
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => t.classList.remove("show"), ms);
+      }
+      async function saveImage() {
+        const blob = await toBlob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName();
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        return blob;
+      }
+      $("download").addEventListener("click", async () => {
+        try {
+          await saveImage();
+          toast("Saved " + fileName());
+        } catch (e) {
+          exportErr();
+        }
+      });
+
+      const X_URL = (t) =>
+        "https://twitter.com/intent/tweet?text=" + encodeURIComponent(t);
+      $("share").addEventListener("click", async () => {
+        const caption = BRAND.caption(S.name);
+        let blob;
+        try {
+          blob = await toBlob();
+        } catch (e) {
+          exportErr();
+          return;
+        }
+        const file = new File([blob], fileName(), { type: "image/png" });
+
+        // Mobile: native share sheet with the image already attached.
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file], text: caption });
+            return;
+          } catch (err) {
+            if (err && err.name === "AbortError") return;
+          }
+        }
+        // Desktop: save the PNG, then open X with the caption pre-filled.
+        await saveImage();
+        toast(
+          "PNG saved — attach it in the X composer that just opened.",
+          6000,
+        );
+        window.open(X_URL(caption), "_blank", "noopener");
+      });
+
+      /* ---- boot ---- */
+      function loadImageSrc(src) {
+        return new Promise((r) => {
+          const i = new Image();
+          i.onload = () => r(i);
+          i.onerror = () => r(null);
+          i.src = src;
+        });
+      }
+      (async () => {
+        render(); // paint the placeholder immediately
+        S.tpl = await loadImageSrc(BRAND.tplSrc);
+        if (!S.tpl)
+          showErr(
+            "Could not load assets/Template.png — the card art is missing.",
+          );
+        try {
+          await document.fonts.load("400 100px HHImpact");
+          await document.fonts.ready;
+        } catch (_) {}
+        render(); // repaint with the art + Impact
+        // Re-render when the viewport changes so the canvas stays sharp/layout updates
+        window.addEventListener("resize", render, { passive: true });
+        window.addEventListener("orientationchange", render, { passive: true });
+      })();
+    </script>
+  </body>
+</html>
